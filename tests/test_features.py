@@ -39,7 +39,7 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(calculate_features(bars[:60]).rsi14, Decimal(100))
 
     def test_historical_cutoff_requires_ami_availability(self):
-        bars = make_bars(3, available_delay=30)
+        bars = make_bars(3, available_delay=600)
         cutoff = bars[1].end_at + timedelta(seconds=10)
         with self.assertRaisesRegex(ValueError, "no completed bars are knowable"):
             calculate_features(bars, as_of=cutoff)

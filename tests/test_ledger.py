@@ -53,9 +53,10 @@ class LedgerTests(unittest.TestCase):
         self.clock_value += timedelta(minutes=1)
         self.ledger.append(self.event("e2"))
         records = [json.loads(line) for line in self.ledger.path.read_text().splitlines()]
-        records[1]["appended_at"] = self.now.isoformat().replace("+00:00", "Z")
-        body = {k: v for k, v in records[1].items() if k != "record_hash"}
-        records[1]["record_hash"] = _digest(body)
+        records[0]["appended_at"] = (self.now + timedelta(minutes=2)).isoformat().replace("+00:00", "Z")
+        records[0]["record_hash"] = _digest({k: v for k, v in records[0].items() if k != "record_hash"})
+        records[1]["previous_hash"] = records[0]["record_hash"]
+        records[1]["record_hash"] = _digest({k: v for k, v in records[1].items() if k != "record_hash"})
         self.ledger.path.write_text("\n".join(json.dumps(r) for r in records) + "\n")
         with self.assertRaisesRegex(LedgerError, "append timestamp moved backwards"):
             self.ledger.verify()
