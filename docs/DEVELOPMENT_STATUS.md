@@ -3,7 +3,7 @@
 **Snapshot date:** 10 December 2026  
 **Repository:** `joemoney888/AMI`  
 **Branch:** `feature/offline-evidence-foundation`  
-**Status:** Offline evidence/data-foundation package implemented; validation pending.
+**Status:** Offline evidence/data-foundation package implemented; unit tests passed on the recorded CI commit.
 
 ## Implemented in this branch
 
@@ -12,8 +12,8 @@
 - Causal EMA20/EMA50, Wilder ATR14/RSI14 and 20-observation efficiency ratio over completed bars.
 - Per-instrument, venue-scoped fresh/stale/unknown/unavailable classification.
 - Explicit measured/modelled/assumed/unknown cost evidence and timestamped spread quote type.
-- Separate immutable record kinds for original forecasts, reassessments, simulated outcomes, paper positions and execution observations.
-- Design and scope documentation; deterministic offline unit tests.
+- Separate record kinds for original forecasts, reassessments, simulated outcomes, paper positions and execution observations.
+- Design and scope documentation; deterministic offline unit tests and a Python 3.11 CI workflow.
 
 ## Still not implemented
 
@@ -24,7 +24,8 @@
 
 ## Validation status
 
-- Unit tests have been authored but have not yet been run in this snapshot.
+- GitHub Actions run `48460335889` on commit `ffaee880fb936a5a1542e537e5538e898fd2d352`: **9 tests passed** (Python 3.11; offline unit tests).
+- Follow-up hardening changes after that run require a fresh CI run before this branch can be described as fully tested.
 - No historical data, market data, providers or brokers were accessed.
 - No backtests, experiments, strategy searches, scanner operations or trading actions were performed.
 - No source code was copied from or committed to `bot-contest`.
@@ -40,4 +41,4 @@
 
 ## Next step
 
-Run the offline deterministic test suite and inspect the resulting failures before any integration or expansion.
+Run the offline deterministic test suite again after the latest hardening changes. Keep this branch separate for review; do not merge to `main` without a separate approval.
