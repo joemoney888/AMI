@@ -95,6 +95,9 @@ class Bar:
     volume: Decimal | None
     complete: bool
     provenance: Provenance
+    # Time the completed observation became available to AMI, distinct from
+    # bar completion and provider retrieval time. None means unknown.
+    available_at: datetime | None = None
 
     def __post_init__(self) -> None:
         start = require_utc(self.start_at, "start_at")
@@ -103,6 +106,8 @@ class Bar:
             raise ValueError("venue is required and bar end must follow start")
         if end - start != timeframe_duration(self.timeframe.value):
             raise ValueError("bar interval must exactly match its declared timeframe")
+        if type(self.complete) is not bool:
+            raise TypeError("complete must be a bool")
         vals = (self.open, self.high, self.low, self.close)
         if any(not isinstance(v, Decimal) or not v.is_finite() for v in vals):
             raise ValueError("OHLC values must be finite Decimal instances")
@@ -116,6 +121,11 @@ class Bar:
             raise ValueError("volume must be a finite non-negative Decimal")
         object.__setattr__(self, "start_at", start)
         object.__setattr__(self, "end_at", end)
+        if self.available_at is not None:
+            available = require_utc(self.available_at, "available_at")
+            if available < end:
+                raise ValueError("available_at cannot precede bar completion")
+            object.__setattr__(self, "available_at", available)
 
 
 @dataclass(frozen=True)

@@ -6,16 +6,18 @@ from ami.domain import Bar, InstrumentId, Provenance, Timeframe
 from ami.features import calculate_features
 
 
-def make_bars(n, venue="TEST", offset=0, start_index=0):
+def make_bars(n, venue="TEST", offset=0, start_index=0, available_delay=0):
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     result = []
     for i in range(n):
         index = start_index + i
         close = Decimal(100 + index + offset)
+        end = start + timedelta(minutes=5*(index+1))
         result.append(Bar(InstrumentId("NAS100"), venue, Timeframe("5m"),
-            start + timedelta(minutes=5*index), start + timedelta(minutes=5*(index+1)),
+            start + timedelta(minutes=5*index), end,
             close-Decimal("0.5"), close+Decimal("1"), close-Decimal("1"),
-            close, Decimal("10"), True, Provenance("fixture")))
+            close, Decimal("10"), True, Provenance("fixture"),
+            end + timedelta(seconds=available_delay)))
     return result
 
 
@@ -35,6 +37,15 @@ class FeatureTests(unittest.TestCase):
         self.assertIsNone(prefix.ema50)
         self.assertIsNotNone(calculate_features(bars[:60]).ema50)
         self.assertEqual(calculate_features(bars[:60]).rsi14, Decimal(100))
+
+    def test_historical_cutoff_requires_ami_availability(self):
+        bars = make_bars(3, available_delay=30)
+        cutoff = bars[1].end_at + timedelta(seconds=10)
+        with self.assertRaisesRegex(ValueError, "no completed bars are knowable"):
+            calculate_features(bars, as_of=cutoff)
+        available_bars = make_bars(3)
+        snapshot = calculate_features(available_bars, as_of=available_bars[1].end_at)
+        self.assertEqual(snapshot.observations, 2)
 
     def test_incomplete_bar_rejected(self):
         bars = make_bars(3)

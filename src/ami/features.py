@@ -43,12 +43,13 @@ def _wilder(values: Sequence[Decimal], period: int) -> Decimal | None:
 
 
 def calculate_features(bars: Sequence[Bar], *, as_of: datetime | None = None) -> FeatureSnapshot:
-    """Calculate from completed bars knowable by the optional UTC cutoff."""
+    """Calculate from completed bars; historical cut-offs require known AMI availability."""
     if as_of is not None:
         cutoff = require_utc(as_of, "as_of")
-        bars = [bar for bar in bars if bar.end_at <= cutoff]
+        bars = [bar for bar in bars if bar.end_at <= cutoff
+                and bar.available_at is not None and bar.available_at <= cutoff]
     if not bars:
-        raise ValueError("at least one completed bar is required at the requested as_of")
+        raise ValueError("no completed bars are knowable at the requested as_of")
     first = bars[0]
     previous_end = None
     for bar in bars:

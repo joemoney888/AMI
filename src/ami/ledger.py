@@ -1,7 +1,7 @@
 """Append-only, hash-chained local evidence ledger (single-writer contract)."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -24,7 +24,8 @@ def _json_ready(value: Any) -> Any:
 
 
 def canonical_json(value: Any) -> str:
-    return json.dumps(_json_ready(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return json.dumps(_json_ready(value), sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False, allow_nan=False)
 
 
 def _digest(payload: dict[str, Any]) -> str:
@@ -45,15 +46,17 @@ class LedgerEvent:
     schema_version: int = SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        if not self.event_id.strip() or not self.kind.strip():
-            raise ValueError("event_id and kind are required")
+        if not isinstance(self.event_id, str) or not self.event_id.strip():
+            raise ValueError("event_id is required")
+        if not isinstance(self.kind, str) or not self.kind.strip():
+            raise ValueError("kind is required")
         event = require_utc(self.event_at, "event_at")
         knowable = require_utc(self.knowable_at, "knowable_at")
         if knowable < event:
             raise ValueError("knowable_at cannot precede event_at")
         object.__setattr__(self, "event_at", event)
         object.__setattr__(self, "knowable_at", knowable)
-        if self.schema_version != SCHEMA_VERSION:
+        if type(self.schema_version) is not int or self.schema_version != SCHEMA_VERSION:
             raise ValueError("unsupported schema version")
         object.__setattr__(self, "payload", freeze_json_mapping(self.payload))
 
@@ -65,40 +68,49 @@ class LedgerError(ValueError):
 class EvidenceLedger:
     """JSONL ledger. Use one writer per path; each append is fsynced."""
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, clock: Callable[[], datetime] | None = None):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
 
     def _records(self) -> list[dict[str, Any]]:
         if not self.path.exists():
             return []
+        raw = self.path.read_bytes()
+        if raw and not raw.endswith(b"\n"):
+            raise LedgerError("incomplete final ledger record (missing newline); quarantine/recovery required")
+        try:
+            content = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise LedgerError("ledger is not valid UTF-8") from exc
         records = []
-        with self.path.open("r", encoding="utf-8") as handle:
-            for number, line in enumerate(handle, 1):
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    raise LedgerError(f"invalid JSON at line {number}") from exc
-                if not isinstance(record, dict):
-                    raise LedgerError(f"record at line {number} is not an object")
-                records.append(record)
+        for number, line in enumerate(content.splitlines(), 1):
+            try:
+                record = json.loads(line, parse_constant=lambda value: (_ for _ in ()).throw(
+                    ValueError(f"invalid JSON constant {value}")))
+            except (json.JSONDecodeError, ValueError) as exc:
+                raise LedgerError(f"invalid JSON at line {number}") from exc
+            if not isinstance(record, dict):
+                raise LedgerError(f"record at line {number} is not an object")
+            records.append(record)
         return records
 
-    def append(self, event: LedgerEvent, *, appended_at: datetime | None = None) -> str:
-        now = require_utc(appended_at or datetime.now(timezone.utc), "appended_at")
+    def append(self, event: LedgerEvent) -> str:
+        if not isinstance(event, LedgerEvent):
+            raise TypeError("event must be a LedgerEvent")
+        try:
+            now = require_utc(self._clock(), "ledger clock")
+        except (TypeError, ValueError) as exc:
+            raise LedgerError("ledger clock must return a timezone-aware UTC datetime") from exc
         if event.knowable_at > now:
             raise LedgerError("future-knowable event refused")
         integrity = self.verify()
         existing = self._records()
-        ids = {r.get("event_id") for r in existing}
+        ids = {r["event_id"] for r in existing}
         if event.event_id in ids:
             raise LedgerError("duplicate event_id")
         if existing:
-            last = existing[-1]
-            last_event = datetime.fromisoformat(last["event_at"].replace("Z", "+00:00"))
-            last_appended = datetime.fromisoformat(last["appended_at"].replace("Z", "+00:00"))
-            if event.event_at < last_event:
-                raise LedgerError("event time moved backwards")
+            last_appended = datetime.fromisoformat(existing[-1]["appended_at"].replace("Z", "+00:00"))
             if now < last_appended:
                 raise LedgerError("append timestamp moved backwards")
             previous = integrity["head_hash"]
@@ -116,8 +128,8 @@ class EvidenceLedger:
         }
         record = dict(body, record_hash=_digest(body))
         encoded = canonical_json(record) + "\n"
-        with self.path.open("a", encoding="utf-8") as handle:
-            handle.write(encoded)
+        with self.path.open("ab") as handle:
+            handle.write(encoded.encode("utf-8"))
             handle.flush()
             os.fsync(handle.fileno())
         return record["record_hash"]
@@ -126,40 +138,43 @@ class EvidenceLedger:
         records = self._records()
         previous = GENESIS
         ids: set[str] = set()
-        last_event: datetime | None = None
         last_appended: datetime | None = None
+        required = {"schema_version", "event_id", "kind", "event_at", "knowable_at",
+                    "appended_at", "payload", "previous_hash", "record_hash"}
         for index, record in enumerate(records, 1):
-            required = {"schema_version", "event_id", "kind", "event_at", "knowable_at",
-                        "appended_at", "payload", "previous_hash", "record_hash"}
-            if set(record) != required:
-                raise LedgerError(f"unexpected record shape at line {index}")
-            if record["schema_version"] != SCHEMA_VERSION:
-                raise LedgerError(f"unsupported schema at line {index}")
-            if not isinstance(record["event_id"], str) or not record["event_id"]:
-                raise LedgerError(f"invalid event ID at line {index}")
-            if record["event_id"] in ids:
-                raise LedgerError(f"duplicate event_id at line {index}")
-            ids.add(record["event_id"])
-            if record["previous_hash"] != previous:
-                raise LedgerError(f"broken hash link at line {index}")
-            body = {k: v for k, v in record.items() if k != "record_hash"}
-            if _digest(body) != record["record_hash"]:
-                raise LedgerError(f"content hash mismatch at line {index}")
             try:
-                event_at = datetime.fromisoformat(record["event_at"].replace("Z", "+00:00"))
-                knowable_at = datetime.fromisoformat(record["knowable_at"].replace("Z", "+00:00"))
-                appended_at = datetime.fromisoformat(record["appended_at"].replace("Z", "+00:00"))
-                for name, value in (("event_at", event_at), ("knowable_at", knowable_at),
-                                    ("appended_at", appended_at)):
-                    require_utc(value, name)
-            except (TypeError, ValueError) as exc:
-                raise LedgerError(f"invalid timestamp at line {index}") from exc
-            if knowable_at < event_at or knowable_at > appended_at:
-                raise LedgerError(f"invalid event timing at line {index}")
-            if last_event is not None and event_at < last_event:
-                raise LedgerError(f"backwards event time at line {index}")
-            if last_appended is not None and appended_at < last_appended:
-                raise LedgerError(f"backwards append time at line {index}")
-            last_event, last_appended = event_at, appended_at
+                if set(record) != required:
+                    raise ValueError("unexpected record shape")
+                if type(record["schema_version"]) is not int or record["schema_version"] != SCHEMA_VERSION:
+                    raise ValueError("unsupported schema version")
+                if not isinstance(record["event_id"], str) or not record["event_id"].strip():
+                    raise ValueError("invalid event ID")
+                if not isinstance(record["kind"], str) or not record["kind"].strip():
+                    raise ValueError("invalid event kind")
+                if record["event_id"] in ids:
+                    raise ValueError("duplicate event ID")
+                if not isinstance(record["payload"], dict):
+                    raise ValueError("payload root is not an object")
+                if not isinstance(record["previous_hash"], str) or record["previous_hash"] != previous:
+                    raise ValueError("broken hash link")
+                if not isinstance(record["record_hash"], str):
+                    raise ValueError("record hash is not a string")
+                for name in ("event_at", "knowable_at", "appended_at"):
+                    if not isinstance(record[name], str):
+                        raise ValueError(f"{name} is not a string")
+                event_at = require_utc(datetime.fromisoformat(record["event_at"].replace("Z", "+00:00")), "event_at")
+                knowable_at = require_utc(datetime.fromisoformat(record["knowable_at"].replace("Z", "+00:00")), "knowable_at")
+                appended_at = require_utc(datetime.fromisoformat(record["appended_at"].replace("Z", "+00:00")), "appended_at")
+                if knowable_at < event_at or knowable_at > appended_at:
+                    raise ValueError("invalid event timing")
+                if last_appended is not None and appended_at < last_appended:
+                    raise ValueError("append timestamp moved backwards")
+                body = {key: value for key, value in record.items() if key != "record_hash"}
+                if _digest(body) != record["record_hash"]:
+                    raise ValueError("content hash mismatch")
+            except (KeyError, TypeError, ValueError, AttributeError) as exc:
+                raise LedgerError(f"invalid ledger record at line {index}: {exc}") from exc
+            ids.add(record["event_id"])
             previous = record["record_hash"]
+            last_appended = appended_at
         return {"valid": True, "records": len(records), "head_hash": previous}
