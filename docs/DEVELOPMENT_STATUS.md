@@ -3,12 +3,12 @@
 **Snapshot date:** 10 December 2026  
 **Repository:** `joemoney888/AMI`  
 **Branch:** `feature/offline-evidence-foundation`  
-**Status:** Offline evidence/data-foundation package implemented; unit tests passed on the recorded CI commit.
+**Status:** Offline evidence/data-foundation package implemented; deterministic unit suite passed.
 
 ## Implemented in this branch
 
 - Shared domain contracts for canonical AMI instrument IDs, timeframes, UTC timestamps, provenance and completed OHLCV bars.
-- Append-only, SHA-256 hash-chained JSONL evidence ledger with duplicate/time guards and integrity verification.
+- Append-only, SHA-256 hash-chained JSONL evidence ledger with duplicate/time guards, recursively immutable payloads and integrity verification.
 - Causal EMA20/EMA50, Wilder ATR14/RSI14 and 20-observation efficiency ratio over completed bars.
 - Per-instrument, venue-scoped fresh/stale/unknown/unavailable classification.
 - Explicit measured/modelled/assumed/unknown cost evidence and timestamped spread quote type.
@@ -24,12 +24,12 @@
 
 ## Validation status
 
-- GitHub Actions run `48460335889` on commit `ffaee880fb936a5a1542e537e5538e898fd2d352`: **9 tests passed** (Python 3.11; offline unit tests).
-- Follow-up hardening changes after that run require a fresh CI run before this branch can be described as fully tested.
+- GitHub Actions run `48460610219` on commit `7fb67fda28a698ffbf9e2d765690fcd5707bdb36`: **10 tests passed** (Python 3.11; offline unit tests).
+- Tests cover domain validation, causal feature warm-up and completed-bar handling, ledger chaining/tamper detection/time guards, all four freshness states, explicit cost evidence and immutable decision payloads.
 - No historical data, market data, providers or brokers were accessed.
 - No backtests, experiments, strategy searches, scanner operations or trading actions were performed.
 - No source code was copied from or committed to `bot-contest`.
-- Passing software tests will not establish market validity, a trading edge, strategy approval or execution readiness.
+- Passing software tests do not establish market validity, a trading edge, strategy approval or execution readiness.
 
 ## Known design limitations
 
@@ -39,6 +39,6 @@
 - Decimal arithmetic is used for deterministic inputs; no provider symbol mapping or contract mechanics are inferred.
 - Forecast/outcome types are records only and cannot activate, simulate or execute trades.
 
-## Next step
+## Review boundary
 
-Run the offline deterministic test suite again after the latest hardening changes. Keep this branch separate for review; do not merge to `main` without a separate approval.
+This branch is ready for source review, not operational use. Keep it separate; do not merge to `main`, add provider connectivity, run research or introduce trading behaviour without the relevant separate approval.
