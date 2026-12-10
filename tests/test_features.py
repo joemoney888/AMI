@@ -6,12 +6,12 @@ from ami.domain import Bar, InstrumentId, Provenance, Timeframe
 from ami.features import calculate_features
 
 
-def make_bars(n):
+def make_bars(n, venue="TEST", offset=0):
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     result = []
     for i in range(n):
-        close = Decimal(100 + i)
-        result.append(Bar(InstrumentId("NAS100"), "TEST", Timeframe("5m"),
+        close = Decimal(100 + i + offset)
+        result.append(Bar(InstrumentId("NAS100"), venue, Timeframe("5m"),
             start + timedelta(minutes=5*i), start + timedelta(minutes=5*(i+1)),
             close-Decimal("0.5"), close+Decimal("1"), close-Decimal("1"),
             close, Decimal("10"), True, Provenance("fixture")))
@@ -19,23 +19,39 @@ def make_bars(n):
 
 
 class FeatureTests(unittest.TestCase):
-    def test_warmup_and_prefix_snapshot(self):
+    def test_warmup_and_prefix_snapshot_is_future_invariant(self):
         bars = make_bars(60)
-        prefix_snapshot = calculate_features(bars[:40])
+        cutoff = bars[39].end_at
+        prefix = calculate_features(bars[:40])
+        with_future = calculate_features(bars, as_of=cutoff)
+        altered_future = make_bars(40) + make_bars(20, offset=500)
+        altered_at_cutoff = calculate_features(altered_future, as_of=cutoff)
+        self.assertEqual(prefix, with_future)
+        self.assertEqual(prefix, altered_at_cutoff)
         self.assertIsNone(calculate_features(bars[:10]).ema20)
         self.assertIsNone(calculate_features(bars[:10]).atr14)
-        self.assertIsNotNone(prefix_snapshot.ema20)
-        self.assertIsNone(prefix_snapshot.ema50)
+        self.assertIsNotNone(prefix.ema20)
+        self.assertIsNone(prefix.ema50)
         self.assertIsNotNone(calculate_features(bars[:60]).ema50)
         self.assertEqual(calculate_features(bars[:60]).rsi14, Decimal(100))
-        # Future bars are not accepted as an argument to the prefix calculation.
-        self.assertEqual(prefix_snapshot.as_of, bars[39].end_at)
 
     def test_incomplete_bar_rejected(self):
         bars = make_bars(3)
         bars[-1] = Bar(**{**bars[-1].__dict__, "complete": False})
         with self.assertRaises(ValueError):
             calculate_features(bars)
+
+    def test_mixed_venues_and_overlapping_intervals_rejected(self):
+        bars = make_bars(3)
+        mixed = bars[:2] + make_bars(1, venue="OTHER")
+        with self.assertRaises(ValueError):
+            calculate_features(mixed)
+        overlap = bars[:2] + [Bar(InstrumentId("NAS100"), "TEST", Timeframe("5m"),
+            bars[1].start_at + timedelta(minutes=1), bars[1].end_at + timedelta(minutes=1),
+            Decimal("102"), Decimal("104"), Decimal("101"), Decimal("103"),
+            Decimal("10"), True, Provenance("fixture"))]
+        with self.assertRaises(ValueError):
+            calculate_features(overlap)
 
 
 if __name__ == "__main__":

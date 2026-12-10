@@ -47,12 +47,14 @@ class LedgerEvent:
     def __post_init__(self) -> None:
         if not self.event_id.strip() or not self.kind.strip():
             raise ValueError("event_id and kind are required")
-        require_utc(self.event_at, "event_at")
-        require_utc(self.knowable_at, "knowable_at")
+        event = require_utc(self.event_at, "event_at")
+        knowable = require_utc(self.knowable_at, "knowable_at")
+        if knowable < event:
+            raise ValueError("knowable_at cannot precede event_at")
+        object.__setattr__(self, "event_at", event)
+        object.__setattr__(self, "knowable_at", knowable)
         if self.schema_version != SCHEMA_VERSION:
             raise ValueError("unsupported schema version")
-        if self.knowable_at < self.event_at:
-            raise ValueError("knowable_at cannot precede event_at")
         object.__setattr__(self, "payload", freeze_json_mapping(self.payload))
 
 
@@ -93,8 +95,12 @@ class EvidenceLedger:
             raise LedgerError("duplicate event_id")
         if existing:
             last = existing[-1]
-            if event.event_at < datetime.fromisoformat(last["event_at"].replace("Z", "+00:00")):
+            last_event = datetime.fromisoformat(last["event_at"].replace("Z", "+00:00"))
+            last_appended = datetime.fromisoformat(last["appended_at"].replace("Z", "+00:00"))
+            if event.event_at < last_event:
                 raise LedgerError("event time moved backwards")
+            if now < last_appended:
+                raise LedgerError("append timestamp moved backwards")
             previous = integrity["head_hash"]
         else:
             previous = GENESIS
@@ -121,6 +127,7 @@ class EvidenceLedger:
         previous = GENESIS
         ids: set[str] = set()
         last_event: datetime | None = None
+        last_appended: datetime | None = None
         for index, record in enumerate(records, 1):
             required = {"schema_version", "event_id", "kind", "event_at", "knowable_at",
                         "appended_at", "payload", "previous_hash", "record_hash"}
@@ -142,7 +149,8 @@ class EvidenceLedger:
                 event_at = datetime.fromisoformat(record["event_at"].replace("Z", "+00:00"))
                 knowable_at = datetime.fromisoformat(record["knowable_at"].replace("Z", "+00:00"))
                 appended_at = datetime.fromisoformat(record["appended_at"].replace("Z", "+00:00"))
-                for name, value in (("event_at", event_at), ("knowable_at", knowable_at), ("appended_at", appended_at)):
+                for name, value in (("event_at", event_at), ("knowable_at", knowable_at),
+                                    ("appended_at", appended_at)):
                     require_utc(value, name)
             except (TypeError, ValueError) as exc:
                 raise LedgerError(f"invalid timestamp at line {index}") from exc
@@ -150,6 +158,8 @@ class EvidenceLedger:
                 raise LedgerError(f"invalid event timing at line {index}")
             if last_event is not None and event_at < last_event:
                 raise LedgerError(f"backwards event time at line {index}")
-            last_event = event_at
+            if last_appended is not None and appended_at < last_appended:
+                raise LedgerError(f"backwards append time at line {index}")
+            last_event, last_appended = event_at, appended_at
             previous = record["record_hash"]
         return {"valid": True, "records": len(records), "head_hash": previous}

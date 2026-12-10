@@ -17,9 +17,7 @@ The repositories are coordinated by the canonical master plan in `ami-analysis-s
 
 ## Current status
 
-**Foundation scaffold only.** This repository currently contains no operational market-data, strategy, scanner, risk, trade-management, broker or execution functionality.
-
-The initial structure is deliberately small. Existing work in `bot-contest` is a source for read-only assessment and selective adaptation only; nothing is assumed to have been migrated or approved for AMI.
+**Offline evidence/data-foundation package implemented on an isolated feature branch; not merged and not an operational trading capability.** The package provides domain contracts, a local evidence ledger, descriptive features, freshness classification, explicit cost evidence and decision-record types. It does not provide provider ingestion, market scanners, strategy selection, risk management, broker connectivity or execution.
 
 ## Non-negotiable boundaries
 
@@ -27,14 +25,18 @@ The initial structure is deliberately small. Existing work in `bot-contest` is a
 - A strategy candidate is not an approved strategy.
 - Scanner alerts and recommendations are not orders.
 - Research approval, risk approval, owner authorisation and execution permission are separate.
-- No broker connection, order placement, modification/cancellation, autonomous execution, provider call, data collection or research campaign is authorised by this scaffold.
+- No broker connection, order placement, modification/cancellation, autonomous execution, provider call, data collection or research campaign is authorised by this foundation package.
 - Preserve evidence provenance and distinguish design, implementation, testing, validation and operational status.
 - Never force a trade; explain no-trade outcomes and coverage/safety failures.
 
 ## Development
 
-The initial scaffold uses Python, consistent with the existing AMI-related implementation material. It has no runtime dependencies and no functional trading code yet.
+The package uses Python 3.11+ and the standard library at runtime. Run the offline unit suite with:
 
-See [Repository Structure](docs/REPOSITORY_STRUCTURE.md) and [Development Status](docs/DEVELOPMENT_STATUS.md).
+```sh
+PYTHONPATH=src python -m unittest discover -s tests -v
+```
 
-All implementation requires a task-specific owner approval, an approved working branch and the applicable review/testing permissions. Do not treat this repository's existence or scaffold as permission to implement trading behaviour.
+See [Repository Structure](docs/REPOSITORY_STRUCTURE.md), [Development Status](docs/DEVELOPMENT_STATUS.md) and [Offline Evidence Foundation Design](docs/OFFLINE_EVIDENCE_FOUNDATION_DESIGN.md).
+
+All implementation requires task-specific owner approval, an approved working branch and the applicable review/testing permissions. Do not treat this repository's existence or foundation package as permission to implement trading behaviour.

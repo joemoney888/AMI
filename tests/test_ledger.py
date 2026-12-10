@@ -34,6 +34,21 @@ class LedgerTests(unittest.TestCase):
             self.ledger.append(future, appended_at=self.now)
         with self.assertRaises(LedgerError):
             self.ledger.append(self.event("e3", -1), appended_at=self.now)
+        with self.assertRaises(LedgerError):
+            self.ledger.append(self.event("e3", 1), appended_at=self.now - timedelta(seconds=1))
+
+    def test_verifier_detects_non_chronological_append_time(self):
+        self.ledger.append(self.event("e1"), appended_at=self.now)
+        self.ledger.append(self.event("e2", 1), appended_at=self.now + timedelta(minutes=1))
+        records = [json.loads(line) for line in self.ledger.path.read_text().splitlines()]
+        records[1]["appended_at"] = self.now.isoformat().replace("+00:00", "Z")
+        # The altered record hash is also recomputed to isolate the chronology check.
+        from ami.ledger import _digest
+        body = {k: v for k, v in records[1].items() if k != "record_hash"}
+        records[1]["record_hash"] = _digest(body)
+        self.ledger.path.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+        with self.assertRaises(LedgerError):
+            self.ledger.verify()
 
     def test_tampering_detected_and_corrupt_ledger_not_extended(self):
         self.ledger.append(self.event("e1"), appended_at=self.now)

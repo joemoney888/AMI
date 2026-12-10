@@ -32,10 +32,13 @@ class DecisionRecord:
     def __post_init__(self) -> None:
         if not self.record_id.strip() or not self.status.strip() or not self.rationale.strip():
             raise ValueError("record_id, status and rationale are required")
-        if self.kind is DecisionKind.ORIGINAL_FORECAST and self.reference_id is not None:
-            raise ValueError("original forecast cannot reference a later record")
-        if self.kind is not DecisionKind.ORIGINAL_FORECAST and not self.reference_id:
-            raise ValueError("subsequent records must reference the original forecast or parent record")
+        if not isinstance(self.kind, DecisionKind):
+            raise TypeError("kind must be a DecisionKind enum member")
+        if self.kind is DecisionKind.ORIGINAL_FORECAST:
+            if self.reference_id is not None:
+                raise ValueError("original forecast cannot reference a later record")
+        elif not self.reference_id or self.reference_id == self.record_id:
+            raise ValueError("subsequent records require a distinct parent/original forecast reference")
         if self.schema_version != 1:
             raise ValueError("unsupported decision schema version")
         object.__setattr__(self, "payload", freeze_json_mapping(self.payload))
@@ -55,8 +58,19 @@ class ForecastPlan:
     def __post_init__(self) -> None:
         if self.direction not in {"long", "short", "neutral", "watch"}:
             raise ValueError("direction must be long, short, neutral or watch")
-        if self.entry_zone and self.entry_zone[0] > self.entry_zone[1]:
-            raise ValueError("entry zone lower bound must not exceed upper bound")
+        if self.entry_zone is not None:
+            if (len(self.entry_zone) != 2 or any(not isinstance(x, Decimal) or not x.is_finite() or x <= 0
+                                                 for x in self.entry_zone)):
+                raise ValueError("entry zone must contain two finite positive Decimal prices")
+            if self.entry_zone[0] > self.entry_zone[1]:
+                raise ValueError("entry zone lower bound must not exceed upper bound")
+        if self.invalidation is not None and (
+            not isinstance(self.invalidation, Decimal) or not self.invalidation.is_finite()
+            or self.invalidation <= 0
+        ):
+            raise ValueError("invalidation must be a finite positive Decimal price")
+        if any(not isinstance(x, Decimal) or not x.is_finite() or x <= 0 for x in self.targets):
+            raise ValueError("targets must be finite positive Decimal prices")
         if not self.horizon.strip():
             raise ValueError("horizon is required")
-        require_utc(self.expires_at, "expires_at")
+        object.__setattr__(self, "expires_at", require_utc(self.expires_at, "expires_at"))

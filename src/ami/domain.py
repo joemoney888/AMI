@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
 import re
@@ -15,17 +15,30 @@ _ID = re.compile(r"^[A-Z0-9][A-Z0-9._:-]{0,63}$")
 
 
 def require_utc(value: datetime, field: str) -> datetime:
-    if value.tzinfo is None or value.utcoffset() is None:
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{field} must be timezone-aware")
     if value.utcoffset().total_seconds() != 0:
         raise ValueError(f"{field} must be UTC")
     return value.astimezone(timezone.utc)
 
 
+def timeframe_duration(value: str) -> timedelta:
+    match = re.fullmatch(r"([1-9][0-9]*)(s|m|h|d|w)", value)
+    if not match:
+        raise ValueError("timeframe must be a positive integer followed by s/m/h/d/w")
+    amount, unit = int(match.group(1)), match.group(2)
+    return amount * {"s": timedelta(seconds=1), "m": timedelta(minutes=1),
+                     "h": timedelta(hours=1), "d": timedelta(days=1),
+                     "w": timedelta(weeks=1)}[unit]
+
+
 def freeze_json_mapping(value: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Copy JSON-compatible payload data into recursively immutable containers."""
-    # Validate serialisability and detach from caller-owned objects first.
+    """Copy a JSON object into recursively immutable containers."""
+    if not isinstance(value, Mapping):
+        raise TypeError("payload root must be a mapping")
     detached = json.loads(json.dumps(value, allow_nan=False))
+    if not isinstance(detached, dict):
+        raise TypeError("payload root must be a JSON object")
 
     def freeze(item: Any) -> Any:
         if isinstance(item, dict):
@@ -42,7 +55,7 @@ class InstrumentId:
     value: str
 
     def __post_init__(self) -> None:
-        if not _ID.fullmatch(self.value):
+        if not isinstance(self.value, str) or not _ID.fullmatch(self.value):
             raise ValueError("instrument ID must be a canonical uppercase AMI identifier")
 
 
@@ -51,8 +64,7 @@ class Timeframe:
     value: str
 
     def __post_init__(self) -> None:
-        if not re.fullmatch(r"[1-9][0-9]*(s|m|h|d|w)", self.value):
-            raise ValueError("timeframe must be a positive integer followed by s/m/h/d/w")
+        timeframe_duration(self.value)
 
 
 @dataclass(frozen=True)
@@ -63,10 +75,10 @@ class Provenance:
     notes: str | None = None
 
     def __post_init__(self) -> None:
-        if not self.source.strip():
+        if not isinstance(self.source, str) or not self.source.strip():
             raise ValueError("source is required")
         if self.retrieved_at is not None:
-            require_utc(self.retrieved_at, "retrieved_at")
+            object.__setattr__(self, "retrieved_at", require_utc(self.retrieved_at, "retrieved_at"))
 
 
 @dataclass(frozen=True)
@@ -87,8 +99,10 @@ class Bar:
     def __post_init__(self) -> None:
         start = require_utc(self.start_at, "start_at")
         end = require_utc(self.end_at, "end_at")
-        if not self.venue.strip() or end <= start:
+        if not isinstance(self.venue, str) or not self.venue.strip() or end <= start:
             raise ValueError("venue is required and bar end must follow start")
+        if end - start != timeframe_duration(self.timeframe.value):
+            raise ValueError("bar interval must exactly match its declared timeframe")
         vals = (self.open, self.high, self.low, self.close)
         if any(not isinstance(v, Decimal) or not v.is_finite() for v in vals):
             raise ValueError("OHLC values must be finite Decimal instances")
@@ -112,6 +126,8 @@ class EventTimes:
     def __post_init__(self) -> None:
         event = require_utc(self.event_at, "event_at")
         knowable = require_utc(self.knowable_at, "knowable_at")
+        if knowable < event:
+            raise ValueError("knowable_at cannot precede event_at")
         object.__setattr__(self, "event_at", event)
         object.__setattr__(self, "knowable_at", knowable)
 

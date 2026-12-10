@@ -6,12 +6,13 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Sequence
 
-from .domain import Bar
+from .domain import Bar, require_utc
 
 
 @dataclass(frozen=True)
 class FeatureSnapshot:
     instrument_id: str
+    venue: str
     timeframe: str
     as_of: datetime
     observations: int
@@ -41,17 +42,23 @@ def _wilder(values: Sequence[Decimal], period: int) -> Decimal | None:
     return current
 
 
-def calculate_features(bars: Sequence[Bar]) -> FeatureSnapshot:
-    """Calculate from the supplied completed-bar prefix only; no implicit fetching."""
+def calculate_features(bars: Sequence[Bar], *, as_of: datetime | None = None) -> FeatureSnapshot:
+    """Calculate from completed bars knowable by the optional UTC cutoff."""
+    if as_of is not None:
+        cutoff = require_utc(as_of, "as_of")
+        bars = [bar for bar in bars if bar.end_at <= cutoff]
     if not bars:
-        raise ValueError("at least one completed bar is required")
+        raise ValueError("at least one completed bar is required at the requested as_of")
     first = bars[0]
     previous_end = None
     for bar in bars:
         if not bar.complete:
             raise ValueError("incomplete bars cannot enter feature calculations")
-        if bar.instrument != first.instrument or bar.timeframe != first.timeframe:
-            raise ValueError("feature input must contain one instrument and timeframe")
+        if (bar.instrument != first.instrument or bar.timeframe != first.timeframe
+                or bar.venue != first.venue):
+            raise ValueError("feature input must contain one instrument, venue and timeframe")
+        if previous_end is not None and bar.start_at < previous_end:
+            raise ValueError("bar intervals must not overlap or move backwards")
         if previous_end is not None and bar.end_at <= previous_end:
             raise ValueError("bars must be strictly increasing")
         previous_end = bar.end_at
@@ -83,11 +90,13 @@ def calculate_features(bars: Sequence[Bar]) -> FeatureSnapshot:
     er = None
     if len(closes) >= 21:
         net = abs(closes[-1] - closes[-21])
-        path = sum((abs(closes[i] - closes[i - 1]) for i in range(len(closes) - 20, len(closes))), Decimal(0))
+        path = sum((abs(closes[i] - closes[i - 1])
+                    for i in range(len(closes) - 20, len(closes))), Decimal(0))
         er = Decimal(0) if path == 0 else net / path
 
     return FeatureSnapshot(
         instrument_id=first.instrument.value,
+        venue=first.venue,
         timeframe=first.timeframe.value,
         as_of=bars[-1].end_at,
         observations=len(bars),
