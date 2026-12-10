@@ -1,10 +1,13 @@
 """Shared offline domain contracts for AMI evidence and market observations."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
+import json
 import re
+from types import MappingProxyType
 from typing import Any
 
 SCHEMA_VERSION = 1
@@ -17,6 +20,21 @@ def require_utc(value: datetime, field: str) -> datetime:
     if value.utcoffset().total_seconds() != 0:
         raise ValueError(f"{field} must be UTC")
     return value.astimezone(timezone.utc)
+
+
+def freeze_json_mapping(value: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Copy JSON-compatible payload data into recursively immutable containers."""
+    # Validate serialisability and detach from caller-owned objects first.
+    detached = json.loads(json.dumps(value, allow_nan=False))
+
+    def freeze(item: Any) -> Any:
+        if isinstance(item, dict):
+            return MappingProxyType({key: freeze(child) for key, child in item.items()})
+        if isinstance(item, list):
+            return tuple(freeze(child) for child in item)
+        return item
+
+    return freeze(detached)
 
 
 @dataclass(frozen=True)
