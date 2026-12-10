@@ -1,5 +1,7 @@
 """AMI — Artificial Money Intelligence.
 
-The package is an initial scaffold. No trading or broker functionality is
-implemented in this release.
+Offline evidence and data-foundation primitives only. No provider, broker,
+order, strategy-selection or autonomous trading functionality is implemented.
 """
+
+__version__ = "0.2.0"
