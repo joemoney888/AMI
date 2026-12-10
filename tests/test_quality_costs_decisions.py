@@ -32,7 +32,7 @@ class QualityCostDecisionTests(unittest.TestCase):
         self.assertIsNone(unknown.value)
         with self.assertRaises(TypeError):
             CostComponent("commission", "unknown", Decimal(0), "GBP")
-        with self.assertRaises(TypeError):
+        with self.assertRaises(ValueError):
             CostComponent("spread", EvidenceClass.MEASURED, 0.1, "points",
                           source="fixture", observed_at=self.now, knowable_at=self.now)
         quote = SpreadQuote(Decimal("1.1"), Decimal("1.2"), self.now, self.now, "fixture")
