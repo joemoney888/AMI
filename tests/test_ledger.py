@@ -51,7 +51,7 @@ class LedgerTests(unittest.TestCase):
     def test_verifier_detects_non_chronological_append_time(self):
         self.ledger.append(self.event("e1"))
         self.clock_value += timedelta(minutes=1)
-        self.ledger.append(self.event("e2", 1))
+        self.ledger.append(self.event("e2"))
         records = [json.loads(line) for line in self.ledger.path.read_text().splitlines()]
         records[1]["appended_at"] = self.now.isoformat().replace("+00:00", "Z")
         body = {k: v for k, v in records[1].items() if k != "record_hash"}
@@ -68,7 +68,7 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(LedgerError, "incomplete final ledger record"):
             self.ledger.append(self.event("e2"))
 
-    def test_verifier_rejects_bool_schema_and_malformed_payload(self):
+    def test_verifier_rejects_bool_schema(self):
         self.ledger.append(self.event("e1"))
         record = json.loads(self.ledger.path.read_text())
         record["schema_version"] = True
