@@ -25,21 +25,25 @@ class LedgerTests(unittest.TestCase):
         self.ledger.append(self.event("e2", 1), appended_at=self.now + timedelta(minutes=1))
         self.assertEqual(self.ledger.verify()["records"], 2)
 
-    def test_duplicate_and_future_knowable_rejected(self):
+    def test_duplicate_future_and_backwards_time_rejected(self):
         self.ledger.append(self.event("e1"), appended_at=self.now)
         with self.assertRaises(LedgerError):
             self.ledger.append(self.event("e1"), appended_at=self.now)
         future = LedgerEvent("e2", "x", self.now, self.now + timedelta(days=1), {})
         with self.assertRaises(LedgerError):
             self.ledger.append(future, appended_at=self.now)
+        with self.assertRaises(LedgerError):
+            self.ledger.append(self.event("e3", -1), appended_at=self.now)
 
-    def test_tampering_detected(self):
+    def test_tampering_detected_and_corrupt_ledger_not_extended(self):
         self.ledger.append(self.event("e1"), appended_at=self.now)
         record = json.loads(self.ledger.path.read_text())
         record["payload"]["value"] = "changed"
         self.ledger.path.write_text(json.dumps(record) + "\n")
         with self.assertRaises(LedgerError):
             self.ledger.verify()
+        with self.assertRaises(LedgerError):
+            self.ledger.append(self.event("e2", 1), appended_at=self.now + timedelta(minutes=1))
 
 
 if __name__ == "__main__":
