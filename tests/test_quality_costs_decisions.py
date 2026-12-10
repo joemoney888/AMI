@@ -32,6 +32,8 @@ class QualityCostDecisionTests(unittest.TestCase):
         self.assertIsNone(unknown.value)
         quote = SpreadQuote(Decimal("1.1"), Decimal("1.2"), self.now, self.now, "fixture")
         self.assertEqual(quote.spread, Decimal("0.1"))
+        with self.assertRaises(ValueError):
+            CostComponent("spread", EvidenceClass.MEASURED, Decimal("0.1"), "points")
 
     def test_subsequent_decision_must_reference_parent(self):
         with self.assertRaises(ValueError):
