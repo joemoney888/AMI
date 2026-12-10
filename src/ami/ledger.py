@@ -1,12 +1,13 @@
 """Append-only, hash-chained local evidence ledger (single-writer contract)."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from .domain import SCHEMA_VERSION, require_utc
 
@@ -75,6 +76,8 @@ class EvidenceLedger:
         now = require_utc(appended_at or datetime.now(timezone.utc), "appended_at")
         if event.knowable_at > now:
             raise LedgerError("future-knowable event refused")
+        # Never extend a ledger whose existing chain is already invalid.
+        integrity = self.verify()
         existing = self._records()
         ids = {r.get("event_id") for r in existing}
         if event.event_id in ids:
@@ -83,7 +86,7 @@ class EvidenceLedger:
             last = existing[-1]
             if event.event_at < datetime.fromisoformat(last["event_at"].replace("Z", "+00:00")):
                 raise LedgerError("event time moved backwards")
-            previous = last["record_hash"]
+            previous = integrity["head_hash"]
         else:
             previous = GENESIS
         body = {
@@ -101,7 +104,6 @@ class EvidenceLedger:
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(encoded)
             handle.flush()
-            import os
             os.fsync(handle.fileno())
         return record["record_hash"]
 
@@ -117,6 +119,8 @@ class EvidenceLedger:
                 raise LedgerError(f"unexpected record shape at line {index}")
             if record["schema_version"] != SCHEMA_VERSION:
                 raise LedgerError(f"unsupported schema at line {index}")
+            if not isinstance(record["event_id"], str) or not record["event_id"]:
+                raise LedgerError(f"invalid event ID at line {index}")
             if record["event_id"] in ids:
                 raise LedgerError(f"duplicate event_id at line {index}")
             ids.add(record["event_id"])
@@ -125,11 +129,14 @@ class EvidenceLedger:
             body = {k: v for k, v in record.items() if k != "record_hash"}
             if _digest(body) != record["record_hash"]:
                 raise LedgerError(f"content hash mismatch at line {index}")
-            event_at = datetime.fromisoformat(record["event_at"].replace("Z", "+00:00"))
-            knowable_at = datetime.fromisoformat(record["knowable_at"].replace("Z", "+00:00"))
-            appended_at = datetime.fromisoformat(record["appended_at"].replace("Z", "+00:00"))
-            for name, value in (("event_at", event_at), ("knowable_at", knowable_at), ("appended_at", appended_at)):
-                require_utc(value, name)
+            try:
+                event_at = datetime.fromisoformat(record["event_at"].replace("Z", "+00:00"))
+                knowable_at = datetime.fromisoformat(record["knowable_at"].replace("Z", "+00:00"))
+                appended_at = datetime.fromisoformat(record["appended_at"].replace("Z", "+00:00"))
+                for name, value in (("event_at", event_at), ("knowable_at", knowable_at), ("appended_at", appended_at)):
+                    require_utc(value, name)
+            except (TypeError, ValueError) as exc:
+                raise LedgerError(f"invalid timestamp at line {index}") from exc
             if knowable_at < event_at or knowable_at > appended_at:
                 raise LedgerError(f"invalid event timing at line {index}")
             if last_event is not None and event_at < last_event:
