@@ -6,13 +6,14 @@ from ami.domain import Bar, InstrumentId, Provenance, Timeframe
 from ami.features import calculate_features
 
 
-def make_bars(n, venue="TEST", offset=0):
+def make_bars(n, venue="TEST", offset=0, start_index=0):
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     result = []
     for i in range(n):
-        close = Decimal(100 + i + offset)
+        index = start_index + i
+        close = Decimal(100 + index + offset)
         result.append(Bar(InstrumentId("NAS100"), venue, Timeframe("5m"),
-            start + timedelta(minutes=5*i), start + timedelta(minutes=5*(i+1)),
+            start + timedelta(minutes=5*index), start + timedelta(minutes=5*(index+1)),
             close-Decimal("0.5"), close+Decimal("1"), close-Decimal("1"),
             close, Decimal("10"), True, Provenance("fixture")))
     return result
@@ -24,7 +25,7 @@ class FeatureTests(unittest.TestCase):
         cutoff = bars[39].end_at
         prefix = calculate_features(bars[:40])
         with_future = calculate_features(bars, as_of=cutoff)
-        altered_future = make_bars(40) + make_bars(20, offset=500)
+        altered_future = make_bars(40) + make_bars(20, offset=500, start_index=40)
         altered_at_cutoff = calculate_features(altered_future, as_of=cutoff)
         self.assertEqual(prefix, with_future)
         self.assertEqual(prefix, altered_at_cutoff)
