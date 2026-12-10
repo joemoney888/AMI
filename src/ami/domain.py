@@ -72,14 +72,16 @@ class Bar:
         if not self.venue.strip() or end <= start:
             raise ValueError("venue is required and bar end must follow start")
         vals = (self.open, self.high, self.low, self.close)
-        if any(not v.is_finite() for v in vals):
-            raise ValueError("OHLC values must be finite")
+        if any(not isinstance(v, Decimal) or not v.is_finite() for v in vals):
+            raise ValueError("OHLC values must be finite Decimal instances")
         if self.high < max(self.open, self.close, self.low):
             raise ValueError("high must be >= open, close and low")
         if self.low > min(self.open, self.close, self.high):
             raise ValueError("low must be <= open, close and high")
-        if self.volume is not None and (not self.volume.is_finite() or self.volume < 0):
-            raise ValueError("volume must be finite and non-negative")
+        if self.volume is not None and (
+            not isinstance(self.volume, Decimal) or not self.volume.is_finite() or self.volume < 0
+        ):
+            raise ValueError("volume must be a finite non-negative Decimal")
         object.__setattr__(self, "start_at", start)
         object.__setattr__(self, "end_at", end)
 
