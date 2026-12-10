@@ -1,0 +1,46 @@
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+
+from ami.ledger import EvidenceLedger, LedgerError, LedgerEvent
+
+
+class LedgerTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ledger = EvidenceLedger(Path(self.tmp.name) / "events.jsonl")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def event(self, event_id, minutes=0):
+        at = self.now + timedelta(minutes=minutes)
+        return LedgerEvent(event_id, "observation", at, at, {"value": event_id})
+
+    def test_append_and_verify_chain(self):
+        self.ledger.append(self.event("e1"), appended_at=self.now)
+        self.ledger.append(self.event("e2", 1), appended_at=self.now + timedelta(minutes=1))
+        self.assertEqual(self.ledger.verify()["records"], 2)
+
+    def test_duplicate_and_future_knowable_rejected(self):
+        self.ledger.append(self.event("e1"), appended_at=self.now)
+        with self.assertRaises(LedgerError):
+            self.ledger.append(self.event("e1"), appended_at=self.now)
+        future = LedgerEvent("e2", "x", self.now, self.now + timedelta(days=1), {})
+        with self.assertRaises(LedgerError):
+            self.ledger.append(future, appended_at=self.now)
+
+    def test_tampering_detected(self):
+        self.ledger.append(self.event("e1"), appended_at=self.now)
+        record = json.loads(self.ledger.path.read_text())
+        record["payload"]["value"] = "changed"
+        self.ledger.path.write_text(json.dumps(record) + "\n")
+        with self.assertRaises(LedgerError):
+            self.ledger.verify()
+
+
+if __name__ == "__main__":
+    unittest.main()
