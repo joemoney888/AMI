@@ -1,0 +1,106 @@
+"""Shared offline domain contracts for AMI evidence and market observations."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from decimal import Decimal
+import re
+from typing import Any
+
+SCHEMA_VERSION = 1
+_ID = re.compile(r"^[A-Z0-9][A-Z0-9._:-]{0,63}$")
+
+
+def require_utc(value: datetime, field: str) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{field} must be timezone-aware")
+    if value.utcoffset().total_seconds() != 0:
+        raise ValueError(f"{field} must be UTC")
+    return value.astimezone(timezone.utc)
+
+
+@dataclass(frozen=True)
+class InstrumentId:
+    value: str
+
+    def __post_init__(self) -> None:
+        if not _ID.fullmatch(self.value):
+            raise ValueError("instrument ID must be a canonical uppercase AMI identifier")
+
+
+@dataclass(frozen=True)
+class Timeframe:
+    value: str
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[1-9][0-9]*(s|m|h|d|w)", self.value):
+            raise ValueError("timeframe must be a positive integer followed by s/m/h/d/w")
+
+
+@dataclass(frozen=True)
+class Provenance:
+    source: str
+    source_record_id: str | None = None
+    retrieved_at: datetime | None = None
+    notes: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.source.strip():
+            raise ValueError("source is required")
+        if self.retrieved_at is not None:
+            require_utc(self.retrieved_at, "retrieved_at")
+
+
+@dataclass(frozen=True)
+class Bar:
+    instrument: InstrumentId
+    venue: str
+    timeframe: Timeframe
+    start_at: datetime
+    end_at: datetime
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: Decimal | None
+    complete: bool
+    provenance: Provenance
+
+    def __post_init__(self) -> None:
+        start = require_utc(self.start_at, "start_at")
+        end = require_utc(self.end_at, "end_at")
+        if not self.venue.strip() or end <= start:
+            raise ValueError("venue is required and bar end must follow start")
+        vals = (self.open, self.high, self.low, self.close)
+        if any(not v.is_finite() for v in vals):
+            raise ValueError("OHLC values must be finite")
+        if self.high < max(self.open, self.close, self.low):
+            raise ValueError("high must be >= open, close and low")
+        if self.low > min(self.open, self.close, self.high):
+            raise ValueError("low must be <= open, close and high")
+        if self.volume is not None and (not self.volume.is_finite() or self.volume < 0):
+            raise ValueError("volume must be finite and non-negative")
+        object.__setattr__(self, "start_at", start)
+        object.__setattr__(self, "end_at", end)
+
+
+@dataclass(frozen=True)
+class EventTimes:
+    event_at: datetime
+    knowable_at: datetime
+
+    def __post_init__(self) -> None:
+        event = require_utc(self.event_at, "event_at")
+        knowable = require_utc(self.knowable_at, "knowable_at")
+        object.__setattr__(self, "event_at", event)
+        object.__setattr__(self, "knowable_at", knowable)
+
+
+def decimal_value(value: Any) -> Decimal:
+    """Parse a finite Decimal without silently accepting binary float input."""
+    if isinstance(value, float):
+        raise TypeError("use strings or Decimal, not binary floats")
+    result = value if isinstance(value, Decimal) else Decimal(str(value))
+    if not result.is_finite():
+        raise ValueError("value must be finite")
+    return result
