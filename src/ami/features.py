@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Sequence
 
@@ -12,7 +13,7 @@ from .domain import Bar
 class FeatureSnapshot:
     instrument_id: str
     timeframe: str
-    as_of: object
+    as_of: datetime
     observations: int
     ema20: Decimal | None
     ema50: Decimal | None
@@ -41,6 +42,7 @@ def _wilder(values: Sequence[Decimal], period: int) -> Decimal | None:
 
 
 def calculate_features(bars: Sequence[Bar]) -> FeatureSnapshot:
+    """Calculate from the supplied completed-bar prefix only; no implicit fetching."""
     if not bars:
         raise ValueError("at least one completed bar is required")
     first = bars[0]
