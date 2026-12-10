@@ -54,6 +54,7 @@ class ForecastPlan:
     horizon: str
     expires_at: datetime
     assumptions: tuple[str, ...] = ()
+    issued_at: datetime | None = None
 
     def __post_init__(self) -> None:
         if self.direction not in {"long", "short", "neutral", "watch"}:
@@ -71,6 +72,22 @@ class ForecastPlan:
             raise ValueError("invalidation must be a finite positive Decimal price")
         if any(not isinstance(x, Decimal) or not x.is_finite() or x <= 0 for x in self.targets):
             raise ValueError("targets must be finite positive Decimal prices")
+        if self.entry_zone is not None and self.direction == "long":
+            if self.invalidation is not None and self.invalidation >= self.entry_zone[0]:
+                raise ValueError("long invalidation must be below the entry zone")
+            if any(target <= self.entry_zone[1] for target in self.targets):
+                raise ValueError("long targets must be above the entry zone")
+        if self.entry_zone is not None and self.direction == "short":
+            if self.invalidation is not None and self.invalidation <= self.entry_zone[1]:
+                raise ValueError("short invalidation must be above the entry zone")
+            if any(target >= self.entry_zone[0] for target in self.targets):
+                raise ValueError("short targets must be below the entry zone")
         if not self.horizon.strip():
             raise ValueError("horizon is required")
-        object.__setattr__(self, "expires_at", require_utc(self.expires_at, "expires_at"))
+        expires = require_utc(self.expires_at, "expires_at")
+        object.__setattr__(self, "expires_at", expires)
+        if self.issued_at is not None:
+            issued = require_utc(self.issued_at, "issued_at")
+            if expires <= issued:
+                raise ValueError("forecast expiry must be later than its issue time")
+            object.__setattr__(self, "issued_at", issued)

@@ -13,7 +13,7 @@
 - Per-instrument, venue-scoped fresh/stale/unknown/unavailable classification.
 - Explicit measured/modelled/assumed/unknown cost evidence and timestamped spread quote type.
 - Separate record kinds for original forecasts, reassessments, simulated outcomes, paper positions and execution observations.
-- Strict cost evidence enum typing; event/knowability causality; timeframe and venue/interval feature isolation; chronological append-time verification; mapping-root payload validation; forecast price validation.
+- Strict cost evidence enum typing; event/knowability causality; timeframe and venue/interval feature isolation; chronological append-time verification; mapping-root payload validation; forecast price, directional-level and issue/expiry validation.
 - Expanded deterministic offline tests for the corrected contracts and prefix-based feature invariance.
 
 ## Still not implemented

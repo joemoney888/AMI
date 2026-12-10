@@ -62,6 +62,18 @@ class QualityCostDecisionTests(unittest.TestCase):
             ForecastPlan("long", (Decimal("0"), Decimal("10")), None, (), "intraday", self.now)
         with self.assertRaises(ValueError):
             ForecastPlan("short", None, Decimal("10"), (Decimal("-1"),), "intraday", self.now)
+        with self.assertRaises(ValueError):
+            ForecastPlan("long", (Decimal("100"), Decimal("101")), Decimal("99"),
+                         (Decimal("102"),), "intraday", self.now,
+                         issued_at=self.now)
+        with self.assertRaises(ValueError):
+            ForecastPlan("long", (Decimal("100"), Decimal("101")), Decimal("99"),
+                         (Decimal("100.5"),), "intraday", self.now + timedelta(hours=1),
+                         issued_at=self.now)
+        valid = ForecastPlan("long", (Decimal("100"), Decimal("101")), Decimal("99"),
+                             (Decimal("102"),), "intraday", self.now + timedelta(hours=1),
+                             issued_at=self.now)
+        self.assertEqual(valid.issued_at, self.now)
 
 
 if __name__ == "__main__":
