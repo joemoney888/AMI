@@ -3,7 +3,7 @@
 **Snapshot date:** 10 December 2026  
 **Repository:** `joemoney888/AMI`  
 **Branch:** `feature/offline-evidence-foundation`  
-**Status:** Offline evidence/data-foundation package implemented; correction package applied; CI validation pending.
+**Status:** Offline evidence/data-foundation package implemented; correction package applied; 15/15 offline tests passed in CI.
 
 ## Implemented in this branch
 
@@ -26,7 +26,7 @@
 ## Validation status
 
 - Previous CI run `48460610219` on commit `7fb67fda28a698ffbf9e2d765690fcd5707bdb36`: 10 tests passed (Python 3.11; offline unit tests). This is historical validation of the earlier implementation, not validation of the correction package.
-- Correction-package CI has not yet completed; do not treat this revision as validated until a new run passes.
+- GitHub Actions run [48555540611](https://github.com/joemoney888/AMI/actions/runs/48555540611) on code commit `40c5a4caa3b0b1421100a22e66712e503c715c55`: **15 tests passed** (Python 3.11; offline unit tests).
 - No historical data, market data, providers or brokers were accessed.
 - No backtests, experiments, strategy searches, scanner operations or trading actions were performed.
 - No source code was copied from or committed to `bot-contest`.
