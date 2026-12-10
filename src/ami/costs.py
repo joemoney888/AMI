@@ -36,6 +36,8 @@ class CostComponent:
         if self.evidence is EvidenceClass.MEASURED:
             if not self.source or self.observed_at is None or self.knowable_at is None:
                 raise ValueError("measured cost requires source and observed/knowable timestamps")
+        if self.evidence in {EvidenceClass.MODELLED, EvidenceClass.ASSUMED} and not self.method:
+            raise ValueError("modelled/assumed cost requires its calculation or assumption method")
         if self.observed_at is not None:
             require_utc(self.observed_at, "observed_at")
         if self.knowable_at is not None:
