@@ -3,8 +3,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum
+from typing import Any, Mapping
 
-from .domain import EventTimes, InstrumentId, Timeframe
+from .domain import EventTimes, InstrumentId, Timeframe, freeze_json_mapping, require_utc
 
 
 class DecisionKind(str, Enum):
@@ -25,7 +26,7 @@ class DecisionRecord:
     reference_id: str | None
     status: str
     rationale: str
-    payload: dict
+    payload: Mapping[str, Any]
     schema_version: int = 1
 
     def __post_init__(self) -> None:
@@ -35,6 +36,9 @@ class DecisionRecord:
             raise ValueError("original forecast cannot reference a later record")
         if self.kind is not DecisionKind.ORIGINAL_FORECAST and not self.reference_id:
             raise ValueError("subsequent records must reference the original forecast or parent record")
+        if self.schema_version != 1:
+            raise ValueError("unsupported decision schema version")
+        object.__setattr__(self, "payload", freeze_json_mapping(self.payload))
 
 
 @dataclass(frozen=True)
@@ -55,5 +59,4 @@ class ForecastPlan:
             raise ValueError("entry zone lower bound must not exceed upper bound")
         if not self.horizon.strip():
             raise ValueError("horizon is required")
-        from .domain import require_utc
         require_utc(self.expires_at, "expires_at")
