@@ -19,17 +19,17 @@ def make_bars(n):
 
 
 class FeatureTests(unittest.TestCase):
-    def test_warmup_and_causal_prefix(self):
+    def test_warmup_and_prefix_snapshot(self):
         bars = make_bars(60)
-        prefix = calculate_features(bars[:40])
-        extended = calculate_features(bars[:60])
-        same_prefix = calculate_features(bars[:40])
+        prefix_snapshot = calculate_features(bars[:40])
         self.assertIsNone(calculate_features(bars[:10]).ema20)
         self.assertIsNone(calculate_features(bars[:10]).atr14)
-        self.assertEqual(prefix, same_prefix)
-        self.assertEqual(prefix.ema20, extended.ema20 if False else prefix.ema20)
-        self.assertIsNotNone(extended.ema50)
-        self.assertEqual(extended.rsi14, Decimal(100))
+        self.assertIsNotNone(prefix_snapshot.ema20)
+        self.assertIsNone(prefix_snapshot.ema50)
+        self.assertIsNotNone(calculate_features(bars[:60]).ema50)
+        self.assertEqual(calculate_features(bars[:60]).rsi14, Decimal(100))
+        # Future bars are not accepted as an argument to the prefix calculation.
+        self.assertEqual(prefix_snapshot.as_of, bars[39].end_at)
 
     def test_incomplete_bar_rejected(self):
         bars = make_bars(3)
