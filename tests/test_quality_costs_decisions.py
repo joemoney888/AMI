@@ -35,6 +35,15 @@ class QualityCostDecisionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             CostComponent("spread", EvidenceClass.MEASURED, Decimal("0.1"), "points")
 
+    def test_decision_payload_is_deeply_immutable(self):
+        payload = {"forecast": {"levels": [100, 105]}}
+        record = DecisionRecord("f1", DecisionKind.ORIGINAL_FORECAST, InstrumentId("NAS100"),
+            Timeframe("5m"), EventTimes(self.now, self.now), None, "watch", "fixture", payload)
+        payload["forecast"]["levels"].append(110)
+        self.assertEqual(record.payload["forecast"]["levels"], (100, 105))
+        with self.assertRaises(TypeError):
+            record.payload["forecast"]["new"] = "value"
+
     def test_subsequent_decision_must_reference_parent(self):
         with self.assertRaises(ValueError):
             DecisionRecord("r1", DecisionKind.REASSESSMENT, InstrumentId("NAS100"),
