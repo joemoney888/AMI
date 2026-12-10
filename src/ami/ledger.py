@@ -1,6 +1,7 @@
 """Append-only, hash-chained local evidence ledger (single-writer contract)."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -9,13 +10,21 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .domain import SCHEMA_VERSION, require_utc
+from .domain import SCHEMA_VERSION, freeze_json_mapping, require_utc
 
 GENESIS = "0" * 64
 
 
+def _json_ready(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _json_ready(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_json_ready(item) for item in value]
+    return value
+
+
 def canonical_json(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return json.dumps(_json_ready(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def _digest(payload: dict[str, Any]) -> str:
@@ -32,7 +41,7 @@ class LedgerEvent:
     kind: str
     event_at: datetime
     knowable_at: datetime
-    payload: dict[str, Any]
+    payload: Mapping[str, Any]
     schema_version: int = SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -44,6 +53,7 @@ class LedgerEvent:
             raise ValueError("unsupported schema version")
         if self.knowable_at < self.event_at:
             raise ValueError("knowable_at cannot precede event_at")
+        object.__setattr__(self, "payload", freeze_json_mapping(self.payload))
 
 
 class LedgerError(ValueError):
@@ -76,7 +86,6 @@ class EvidenceLedger:
         now = require_utc(appended_at or datetime.now(timezone.utc), "appended_at")
         if event.knowable_at > now:
             raise LedgerError("future-knowable event refused")
-        # Never extend a ledger whose existing chain is already invalid.
         integrity = self.verify()
         existing = self._records()
         ids = {r.get("event_id") for r in existing}
@@ -96,7 +105,7 @@ class EvidenceLedger:
             "event_at": _dt(event.event_at),
             "knowable_at": _dt(event.knowable_at),
             "appended_at": _dt(now),
-            "payload": event.payload,
+            "payload": _json_ready(event.payload),
             "previous_hash": previous,
         }
         record = dict(body, record_hash=_digest(body))
